@@ -15,7 +15,10 @@
         <view class="progress"><view style="width:{{count * 100 / total}}%"></view></view>
       </view>
       <view class="fan" aria-hidden="true">
-        <image wx:for="{{covers}}" wx:key="id" class="leaf leaf-{{index}}" src="{{item.src}}" mode="aspectFill"></image>
+        <block wx:for="{{covers}}" wx:key="id">
+          <image wx:if="{{!missingArt[item.id]}}" class="leaf leaf-{{index}}" src="{{item.src}}" mode="aspectFill" data-id="{{item.id}}" binderror="onArtError"></image>
+          <view wx:else class="leaf leaf-{{index}} backing">✦</view>
+        </block>
       </view>
     </view>
   </view>
@@ -31,22 +34,28 @@
     <view class="filters">
       <button class="{{!ownedOnly ? 'chosen' : ''}}" data-filter="all" bindtap="filterCards">全部卡片</button>
       <button class="{{ownedOnly ? 'chosen' : ''}}" data-filter="owned" bindtap="filterCards">已收藏 {{count}}</button>
-      <view wx:if="{{remaining}}" class="badge-tip">集齐获「{{badge}}」</view>
+      <view wx:if="{{remaining}}" class="badge-tip {{firstComplete ? 'kept' : ''}}">{{firstComplete ? '首册已获' : '集齐获'}}「{{badge}}」</view>
+    </view>
+    <view wx:if="{{ranges.length > 1}}" class="ranges">
+      <button wx:for="{{ranges}}" wx:key="*this" bindtap="changePage" data-page="{{index}}"
+        class="range {{pageIndex === index ? 'current' : ''}}" aria-label="查看第{{item}}张">{{item}}</button>
     </view>
     <view wx:if="{{ownedOnly && !count}}" class="empty">还没有收藏，先去看看全部卡片吧！</view>
     <view class="grid">
-      <block wx:for="{{cards}}" wx:key="id">
-        <button wx:if="{{!ownedOnly || item.owned}}" class="tile tier-{{item.rarity}} {{item.owned ? 'acquired' : 'locked'}}"
+      <block wx:for="{{visibleCards}}" wx:key="id">
+        <view class="tile tier-{{item.rarity}} {{item.owned ? 'acquired' : 'locked'}}"
+          aria-role="button" hover-class="tile-pressed" hover-stay-time="80"
           bindtap="openCard" data-id="{{item.id}}" aria-label="{{item.name}}，{{item.tier}}，{{item.owned ? '翻卡' : '未收藏'}}">
           <view class="frame">
             <view class="art">
-              <image src="{{item.src}}" lazy-load mode="aspectFill"></image>
+              <image wx:if="{{!missingArt[item.id]}}" src="{{item.src}}" data-id="{{item.id}}" binderror="onArtError" lazy-load mode="aspectFill"></image>
+              <view wx:else class="backing tile-back">✦</view>
               <view wx:if="{{!item.owned}}" class="veil">?</view>
               <view class="grade">{{item.rarity}}</view>
             </view>
           </view>
           <view class="caption"><text>{{item.numberText}}</text>{{item.name}}</view>
-        </button>
+        </view>
       </block>
     </view>
     <view class="fine">AI 辅助绘制 · 故事卡仅保存在本机</view>
@@ -79,7 +88,10 @@
     <view class="viewer-title">{{fresh ? (remaining ? '新卡入册' : '集齐啦 · ' + badge) : title}} · {{selected.numberText}} / {{total}}</view>
     <button class="showpiece {{flipped ? 'reverse' : ''}}" bindtap="flipCard" aria-label="点击翻转卡片">
       <view class="side front">
-        <image class="big-art" src="{{selected.src}}" mode="aspectFill"></image>
+        <image wx:if="{{!missingArt[selected.id]}}" class="big-art" src="{{selected.src}}" mode="aspectFill" data-id="{{selected.id}}" binderror="onArtError"></image>
+        <view wx:else class="big-art backing" data-id="{{selected.id}}" catchtap="retryArt">
+          <view>✦</view><text>点这里重新加载插画</text>
+        </view>
         <view class="nameplate">
           <text class="large-name">{{selected.name}}</text>
           <text class="tier-tag">{{selected.rarity}} · {{selected.tier}}</text>

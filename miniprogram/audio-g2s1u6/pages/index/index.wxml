@@ -267,7 +267,7 @@
       </view>
       <view class="album-entry">
         <view class="album-heading">星光收藏馆</view>
-        <view>四套故事卡 · 已集 {{albumCount}} / 100</view>
+        <view>四套故事卡 · 已集 {{albumCount}} / {{albumTotal}}</view>
       </view>
       <view class="album-arrow">去看看 ›</view>
     </button>

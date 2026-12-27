@@ -127,7 +127,8 @@ Object.values(speechMap).forEach((scope) => {
   }));
 });
 
-const seriesSizes = { journey: 20, kingdoms: 30, marsh: 30, myth: 20 };
+const seriesSizes = { journey: 60, kingdoms: 72, marsh: 108, myth: 60 };
+const jpeg = require('jpeg-js');
 const cardSets = require('../miniprogram/data/card-sets.js');
 assertContent.deepStrictEqual(cardSets.map(series => series.id).sort(), Object.keys(seriesSizes).sort(), '卡册系列不完整');
 const cardImages = new Map();
@@ -137,18 +138,24 @@ for (const series of cardSets) {
   assertContent.ok(pack && pack.name === packageName && !pack.independent, '缺少卡册普通分包：' + packageName);
   assertContent.deepStrictEqual(pack.pages, ['pages/album/index'], '卡册页面配置不符：' + packageName);
   assertContent.strictEqual(series.cards.length, seriesSizes[series.id], '卡片数量异常：' + packageName);
+  assertContent.strictEqual(new Set(series.cards.map(card => card.name)).size, series.cards.length, '人物重复：' + packageName);
+  const width = series.id === 'marsh' ? 256 : 304;
+  const limit = (series.id === 'marsh' ? 17 : 23) * 1024;
   for (const card of series.cards) {
+    assertContent.ok(['N', 'R', 'SR', 'SSR', 'UR'].includes(card.rarity) && card.name && card.story && card.word && card.meaning, '卡片内容不完整：' + card.id);
     const src = '/' + packageName + '/art/' + String(card.number).padStart(2, '0') + '.jpg';
     const file = path.join(miniRoot, src);
     assertContent.ok(fs.existsSync(file) && fs.statSync(file).isFile(), '缺少卡图：' + src);
     const image = fs.readFileSync(file);
-    assertContent.ok(image.length > 0 && image.length <= 190 * 1024, '卡图为空或超过 190 KB：' + src);
+    assertContent.ok(image.length > 0 && image.length <= limit, '卡图为空或超过单图预算：' + src);
+    const decoded = jpeg.decode(image, { useTArray: true, tolerantDecoding: false });
+    assertContent.ok(decoded.width === width && decoded.height === width * 5 / 4, '卡图尺寸异常：' + src);
     const digest = createHash('sha256').update(image).digest('hex');
     if (cardImages.has(digest)) throw new Error('卡图重复：' + cardImages.get(digest) + ' / ' + src);
     cardImages.set(digest, src);
   }
 }
-assertContent.strictEqual(cardImages.size, 100, '卡册应包含 100 张不同的卡图');
+assertContent.strictEqual(cardImages.size, 300, '卡册应包含 300 张不同的卡图');
 
 let subpackageBytes = 0;
 subpackages.forEach((item) => {

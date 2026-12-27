@@ -4,7 +4,7 @@ const ci = require('miniprogram-ci');
 const appid = process.env.WX_APPID;
 const privateKeyPath = process.env.WX_PRIVATE_KEY_PATH;
 const version = process.env.VERSION || require('../package.json').version;
-const desc = process.env.DESC || '新增星光收藏馆，四套共100张故事卡可翻面学英语；支持进度自动保存、继续练习和返回确认，修复同义选项、长单词显示和 no 发音问题。';
+const desc = process.env.DESC || '星光收藏馆新增200张故事卡，四套共300张，收录梁山一百零八将。卡册支持分页，卡面大小更统一，保留原有收藏、徽章和星光币。';
 const robot = Number(process.env.WX_ROBOT || 1);
 
 if (!appid || !privateKeyPath) {

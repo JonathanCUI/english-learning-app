@@ -2,14 +2,29 @@ const sets = require('../../../data/card-sets.js');
 const { loadEconomy, drawCard, CARD_COST } = require('../../../utils/economy.js');
 
 const tiers = { N: '普通', R: '稀有', SR: '史诗', SSR: '传说', UR: '神话' };
+const PAGE_SIZE = 30;
+
+// Keep the full draw pool independent of the visible page and filter.
+function spread(cards, ownedOnly, page) {
+  const list = ownedOnly ? cards.filter(card => card.owned) : cards;
+  const ranges = [];
+  for (let start = 0; start < list.length; start += PAGE_SIZE) {
+    ranges.push((start + 1) + '–' + Math.min(start + PAGE_SIZE, list.length));
+  }
+  const index = Math.max(0, Math.min(page, ranges.length - 1));
+  return { ownedOnly, ranges, pageIndex: index,
+    visibleCards: list.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE) };
+}
 
 Page({
   data: {
     cost: CARD_COST, ownedOnly: false, panel: '', selected: null, flipped: false,
-    fresh: false, busy: false, cards: [], tabs: [], remaining: 0, total: 0, count: 0
+    fresh: false, busy: false, cards: [], tabs: [], remaining: 0, total: 0, count: 0,
+    pageIndex: 0, ranges: [], visibleCards: [], missingArt: {}
   },
 
   onLoad() {
+    this.retried = new Set();
     this.series = sets.find(item => this.route === 'cards-' + item.id + '/pages/album/index');
     const { id, title, subtitle, badge } = this.series;
     this.setData({ id, title, subtitle, badge });
@@ -29,13 +44,10 @@ Page({
       id: set.id, title: set.title, total: set.cards.length,
       count: set.cards.filter(card => owned.has(card.id)).length
     }));
-    const cards = this.series.cards.map(card => {
-      const numberText = ('0' + card.number).slice(-2);
-      return Object.assign({}, card, {
-        numberText, owned: owned.has(card.id), tier: tiers[card.rarity],
-        src: '/cards-' + this.series.id + '/art/' + numberText + '.jpg'
-      });
-    });
+    const cards = this.series.cards.map(card => Object.assign({}, card, {
+      owned: owned.has(card.id), tier: tiers[card.rarity],
+      src: '/cards-' + this.series.id + '/art/' + card.numberText + '.jpg'
+    }));
     const total = cards.length;
     const unseen = cards.filter(card => !card.owned);
     const remaining = unseen.length;
@@ -43,10 +55,12 @@ Page({
       const left = unseen.filter(card => card.rarity === key).length;
       return { key, label: tiers[key], left, percent: remaining ? +(100 * left / remaining).toFixed(1) : 0 };
     });
-    this.setData({
+    const first = cards.slice(0, this.series.firstCount);
+    this.setData(Object.assign({
       coins: economy.coins, tabs, cards, total, remaining, count: total - remaining, odds,
-      covers: [cards[total - 3], cards[total - 2], cards[total - 1]]
-    });
+      firstComplete: first.every(card => card.owned),
+      covers: first.slice(-3)
+    }, spread(cards, this.data.ownedOnly, this.data.pageIndex)));
   },
 
   switchSeries(event) {
@@ -63,7 +77,35 @@ Page({
   },
 
   filterCards(event) {
-    this.setData({ ownedOnly: event.currentTarget.dataset.filter === 'owned' });
+    this.setData(spread(this.data.cards, event.currentTarget.dataset.filter === 'owned', 0));
+  },
+
+  changePage(event) {
+    const page = Number(event.currentTarget.dataset.page);
+    if (!this.data.ranges[page] || this.data.panel) return;
+    this.setData(spread(this.data.cards, this.data.ownedOnly, page));
+  },
+
+  onArtError(event) {
+    const id = event.currentTarget.dataset.id;
+    if (!id || this.data.missingArt[id]) return;
+    // Removing the failed image before remounting forces one local retry.
+    // Neither recovery path calls drawCard or writes to the child's save.
+    this.setData({ missingArt: Object.assign({}, this.data.missingArt, { [id]: true }) }, () => {
+      if (this.retried.has(id)) return;
+      this.retried.add(id);
+      this.restoreArt(id);
+    });
+  },
+
+  retryArt(event) {
+    this.restoreArt(event.currentTarget.dataset.id);
+  },
+
+  restoreArt(id) {
+    const missingArt = Object.assign({}, this.data.missingArt);
+    delete missingArt[id];
+    this.setData({ missingArt });
   },
 
   openCard(event) {

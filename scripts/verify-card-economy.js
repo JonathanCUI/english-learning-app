@@ -25,8 +25,8 @@ module.exports = function verifyCardEconomy() {
     assert.strictEqual(CARD_COST, 100);
     const first = cardSets[0];
     const cards = cardSets.flatMap(series => series.cards);
-    assert.strictEqual(cards.length, 100);
-    assert.strictEqual(new Set(cards.map(card => card.id)).size, 100);
+    assert.strictEqual(cards.length, 300);
+    assert.strictEqual(new Set(cards.map(card => card.id)).size, cards.length);
     assert.ok(cards.every(card => typeof card.id === 'string' && card.id));
     assert.deepStrictEqual(loadEconomy(), {
       coins: 99, purchasedItems: [shop[0].name], cardIds: [], perfectRecords: {}
@@ -38,7 +38,27 @@ module.exports = function verifyCardEconomy() {
     // Existing V1 users already have purchases and records, but no cardIds.
     const record = 'grade1|上学期|unit1|quiz';
     const records = { [record]: { ms: 20000, total: 12 } };
-    storage[key] = { coins: 10000, purchasedItems: [shop[0].name], perfectRecords: records };
+    // Snapshot of the 1.1.9 entries, not just a count: every ID must still
+    // point to the same hero, rarity, English word, gloss and story.
+    const legacy = cardSets.flatMap(set => set.cards.slice(0, set.firstCount));
+    const snapshot = legacy.map(c => [c.id, c.name, c.rarity, c.word, c.meaning, c.story]);
+    assert.strictEqual(require('crypto').createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
+      'c42afb0152c3f8d325dce4cab5f83f3ca699c523b59191252a26d0fc8d59147a', '旧版卡片身份或内容变化');
+    const previous = { coins: 4123, purchasedItems: [shop[0].name], perfectRecords: records,
+      cardIds: legacy.map(c => c.id) };
+    storage[key] = copy(previous);
+    const upgraded = createPage();
+    upgraded.setData = changes => Object.assign(upgraded.data, changes);
+    upgraded.refreshShop('all');
+    assert.strictEqual(upgraded.data.albumCount, 100);
+    assert.strictEqual(upgraded.data.albumTotal, 300);
+    assert.deepStrictEqual(loadEconomy(), previous);
+    assert.strictEqual(writes.length, 0);
+    const added = drawCard('marsh', () => 0.99999);
+    assert.strictEqual(added.card.id, 'marsh-108');
+    assert.deepStrictEqual(loadEconomy(), { ...previous, coins: 4023, cardIds: previous.cardIds.concat('marsh-108') });
+    writes.length = 0;
+    storage[key] = { coins: cards.length * CARD_COST, purchasedItems: [shop[0].name], perfectRecords: records };
     const original = loadEconomy();
     blocked.add(key);
     assert.deepStrictEqual(drawCard(first.id), { status: 'error', card: null, economy: original });
@@ -66,7 +86,7 @@ module.exports = function verifyCardEconomy() {
       assert.strictEqual(drawCard(series.id).status, 'complete');
       assert.strictEqual(writes.length, count, '已集齐系列不能再扣币');
     }
-    assert.strictEqual(writes.filter(name => name === key).length, 100, '每次抽卡应只提交一次');
+    assert.strictEqual(writes.filter(name => name === key).length, cards.length, '每次抽卡应只提交一次');
     assert.strictEqual(storage.starlightCoins, 0);
 
     const page = createPage();
@@ -105,5 +125,5 @@ module.exports = function verifyCardEconomy() {
     if (previousWx === undefined) delete global.wx;
     else global.wx = previousWx;
   }
-  console.log('100 张卡片不重复、原子扣币、失败保护及收藏和纪录恢复检查通过');
+  console.log('1.1.9 旧卡兼容、300 张不重复、原子扣币、失败保护及收藏和纪录恢复检查通过');
 };

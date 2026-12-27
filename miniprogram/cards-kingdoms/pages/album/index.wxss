@@ -38,6 +38,12 @@ button { box-sizing:border-box; width:auto !important; min-width:0; max-width:no
 .filters button { color:#78674e; font-size:14px; padding:7px 2px; }
 .filters .chosen { color:#fff7e7; background:var(--ink); border-radius:10px; padding:7px 11px; }
 .badge-tip { margin-left:auto; }
+.badge-tip.kept { color:#815012; font-weight:bold; }
+.ranges { display:flex; gap:5px; margin:0 0 16px; padding:4px; background:#efe5cd; border-radius:12px; }
+.range { flex:1; font-size:13px; color:#68512f; font-variant-numeric:tabular-nums; padding:9px 0; }
+.range.current { color:var(--ink); background:#fffcf1; box-shadow:0 1px 3px #72592c40; border-radius:9px; }
+.backing { display:flex; align-items:center; justify-content:center; flex-direction:column; color:#f8d681; font-size:32px; background:radial-gradient(ellipse,var(--wash),var(--ink)); }
+.backing text { font-size:14px; margin:8px; }
 .empty,.fine { text-align:center; padding:25px 0 14px; }
 .empty { font-size:14px; }
 .tier-N { --foil:linear-gradient(125deg,#91a1ae,#faf5e9,#8196a6); --tone:#40596b; }
@@ -45,12 +51,16 @@ button { box-sizing:border-box; width:auto !important; min-width:0; max-width:no
 .tier-SR { --foil:linear-gradient(125deg,#9460cf,#ffd5fa,#844fd2); --tone:#693990; }
 .tier-SSR { --foil:linear-gradient(125deg,#cc7d14,#ffea7b,#fff5c5,#efa632,#98501c); --tone:#834313; }
 .tier-UR { --foil:linear-gradient(125deg,#ffb454,#ff94c3,#f0d0ff,#75dff2,#fdf9b1,#ff8d7d); --tone:#943561; }
-.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:17px 10px; }
-.tile { display:block; text-align:center; }
+.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:17px 10px; align-items:start; }
+/* Only the grid determines the portrait width. Keep native button sizing and
+   the caption's intrinsic width out of the 4:5 artwork box. */
+.tile,.frame,.art { box-sizing:border-box; width:100%; min-width:0; }
+.tile { display:block; text-align:center; font-weight:700; }
+.tile-pressed { opacity:.8; }
 .frame,.showpiece { border-radius:13px; background:var(--foil); padding:3px; box-shadow:0 2px 4px #4a392c40; }
 .art { position:relative; border-radius:10px; overflow:hidden; background:#18374a; }
 .art::before { content:""; display:block; padding-top:125%; }
-.art image,.big-art,.veil { position:absolute; width:100%; height:100%; top:0; left:0; }
+.art image,.tile-back,.big-art,.veil { position:absolute; width:100%; height:100%; top:0; left:0; }
 .grade,.tier-tag { font-size:12px; font-weight:900; color:white; background:var(--tone); padding:3px 7px; border-radius:7px; }
 .grade { position:absolute; bottom:0; left:0; border-radius:0 8px 0 0; line-height:1.25; }
 .caption { font-size:14px; line-height:1.35; margin-top:8px; }
@@ -78,7 +88,7 @@ button { box-sizing:border-box; width:auto !important; min-width:0; max-width:no
 .viewer { text-align:center; color:#ffefcc; padding:5px 8px 12px; perspective:1000px; }
 .viewer-title { font-weight:700; font-size:17px; letter-spacing:1px; }
 .viewer-actions { margin:0 auto; max-width:330px; }
-.flip { color:#fff3ce; border:1px solid #ebcf95; }
+.flip { color:#fff3ce; border:1px solid #ebcf95; background:var(--ink); }
 .showpiece { position:relative; margin:18px auto; width:82% !important; max-width:345px; padding:6px; border-radius:23px; animation:arrival .32s ease-out; }
 .showpiece::before { content:""; display:block; padding-top:142%; }
 .side { box-sizing:border-box; position:absolute; left:6px; top:6px; right:6px; bottom:6px; overflow:hidden; border-radius:18px; background:#fff8dd; color:#243949; backface-visibility:hidden; transition:transform .38s ease; }
@@ -90,7 +100,7 @@ button { box-sizing:border-box; width:auto !important; min-width:0; max-width:no
 .large-name { font-size:23px; }
 .small-title { color:var(--tone); margin:0 0 6px; }
 .story { font-size:17px; line-height:1.75; margin:7% auto; padding:7% 0; border-top:1px solid #c6ab75; border-bottom:1px solid #c6ab75; }
-.english { font-size:31px; color:var(--tone); font-weight:900; }
+.english { font-size:clamp(22px,6vw,31px); max-width:100%; overflow-wrap:anywhere; color:var(--tone); font-weight:900; }
 .meaning { font-size:18px; }
 .tier-SR .glint,.tier-SSR .glint,.tier-UR .glint { position:absolute; top:0; left:0; width:100%; height:100%; background:linear-gradient(115deg,transparent 34%,#ffffff60 48%,transparent 58%); animation:sheen 4.6s ease infinite; }
 .tier-UR .showpiece,.tier-SSR .showpiece { background-size:200% 200%; animation:arrival .32s ease-out,shine 4s ease-in-out infinite alternate; }

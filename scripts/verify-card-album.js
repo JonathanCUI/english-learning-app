@@ -70,7 +70,8 @@ module.exports = function verifyCardAlbum() {
     assert.strictEqual(writes, 0, '余额不足不能抽卡');
     page.closePanel();
 
-    const budget = 101 * CARD_COST;
+    const total = sets.reduce((count, set) => count + set.cards.length, 0);
+    const budget = (total + 1) * CARD_COST;
     storage[key].coins = budget;
     page.onShow();
     page.confirmDraw();
@@ -105,6 +106,13 @@ module.exports = function verifyCardAlbum() {
       assert.strictEqual(data.count, 0);
       assert.strictEqual(data.cards.length, series.cards.length);
       verifyState(data, series);
+      const shown = [];
+      for (let index = 0; index < data.ranges.length; index++) {
+        page.changePage({ currentTarget: { dataset: { page: index } } });
+        assert.ok(data.visibleCards.length <= 30);
+        shown.push(...data.visibleCards.map(c => c.id));
+      }
+      assert.deepStrictEqual(shown, series.cards.map(c => c.id));
       toast = '';
       page.openCard(tap(series.cards[0].id));
       assert.ok(toast && !data.selected && !data.panel, '未获得的卡片不能翻开');
@@ -112,6 +120,7 @@ module.exports = function verifyCardAlbum() {
       assert.ok(!redirect);
       page.filterCards({ currentTarget: { dataset: { filter: 'owned' } } });
       assert.ok(data.ownedOnly);
+      assert.strictEqual(data.visibleCards.length, 0);
       for (let n = 1; n <= series.cards.length; n++) {
         page.askDraw();
         page.askDraw();
@@ -127,6 +136,16 @@ module.exports = function verifyCardAlbum() {
         assert.ok(data.panel === 'card' && data.fresh && data.selected.owned && !data.busy);
         verifyState(data, series);
         const drawn = data.selected;
+        if (n === 1) {
+          const before = loadEconomy();
+          page.onArtError(tap(drawn.id));
+          assert.deepStrictEqual(data.missingArt, {});
+          page.onArtError(tap(drawn.id));
+          assert.strictEqual(data.missingArt[drawn.id], true);
+          page.retryArt(tap(drawn.id));
+          assert.deepStrictEqual(data.missingArt, {});
+          assert.deepStrictEqual(loadEconomy(), before, '重试加载图片不应触发交易');
+        }
         page.closePanel();
         page.openCard(tap(drawn.id));
         assert.ok(!data.fresh && !data.flipped && data.selected.id === drawn.id);
@@ -151,10 +170,13 @@ module.exports = function verifyCardAlbum() {
       page = load(redirect.url.slice(1));
       redirect = null;
     }
-    assert.strictEqual(writes, 100);
+    assert.strictEqual(writes, total);
     assert.strictEqual(page.data.coins, CARD_COST);
     assert.ok(page.data.tabs.every(tab => tab.count === tab.total));
     verifyState(page.data, sets[0]);
+    storage[key].cardIds = sets[0].cards.slice(0, sets[0].firstCount).map(c => c.id);
+    page.onShow();
+    assert.ok(page.data.firstComplete && page.data.remaining, '首册集齐的徽章应保留');
   } finally {
     if (previous.cached) require.cache[path] = previous.cached;
     else delete require.cache[path];

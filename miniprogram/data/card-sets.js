@@ -1,13 +1,28 @@
-// Row order matches the numbered portraits. Keep IDs stable across releases.
+// The first edition is immutable: the suffix is both the saved ID and the art filename.
+const additions = {
+  journey: require('./cards/journey.js'),
+  kingdoms: require('./cards/kingdoms.js'),
+  marsh: require('./cards/marsh.js'),
+  myth: require('./cards/myth.js')
+};
+
 function album(id, title, subtitle, badge, rows) {
-  const limits = rows.length === 20 ? [8, 14, 18, 19, 20] : [12, 21, 27, 29, 30];
+  const firstCount = rows.length;
+  const limits = firstCount === 20 ? [8, 14, 18, 19, 20] : [12, 21, 27, 29, 30];
   const tiers = ['N', 'R', 'SR', 'SSR', 'UR'];
-  const cards = rows.map(([name, word, meaning, story], index) => {
+  const extra = additions[id];
+  const cutoffs = [0.4, 0.7, 0.9, 0.97, 1].map(part => Math.round(part * extra.length));
+  const cards = rows.concat(extra).map(([name, word, meaning, story], index) => {
     const number = index + 1;
-    const rarity = tiers[limits.findIndex(limit => number <= limit)];
-    return { id: id + '-' + ('0' + number).slice(-2), number, name, rarity, story, word, meaning };
+    const numberText = number < 10 ? '0' + number : String(number);
+    // The new Water Margin portraits follow the heroes' order of precedence.
+    const rank = id === 'marsh' ? firstCount + extra.length + 1 - number : number - firstCount;
+    const rarity = number <= firstCount
+      ? tiers[limits.findIndex(limit => number <= limit)]
+      : tiers[cutoffs.findIndex(limit => rank <= limit)];
+    return { id: id + '-' + numberText, number, numberText, name, rarity, story, word, meaning };
   });
-  return { id, title, subtitle, badge, cards };
+  return { id, title, subtitle, badge, firstCount, cards };
 }
 
 module.exports = [

@@ -137,6 +137,7 @@ function createPageConfig() {
     ],
     shopCategory: 'all',
     albumCount: 0,
+    albumTotal: cardSets.reduce((total, series) => total + series.cards.length, 0),
     shopItems: [],
     shopProgress: '已收藏 0 / 20'
   },
