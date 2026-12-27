@@ -62,9 +62,7 @@ function taskPath(task) {
 function synthesisText(task) {
   // A short pause after an isolated English word prevents unvoiced final
   // consonants such as /t/, /k/ and /p/ from being clipped at end-of-file.
-  const text = task.kind === 'meaning-zh' ? task.text : englishSpeechText(task.text);
-  if (task.kind === 'word-en' && !/[.!?]$/.test(text)) return text + '.';
-  return text;
+  return englishSpeechText.synthesisText(task);
 }
 
 async function getAccessToken(apiKey, secretKey) {
@@ -120,7 +118,8 @@ async function main() {
   const words = allWords();
   const candidates = sampleOnly ? sampleTasks(words) : uniqueTasks(words);
   const tasks = pronunciationFixesOnly ? candidates.filter((task) =>
-    task.kind !== 'meaning-zh' && englishSpeechText(task.text) !== task.text
+    task.kind !== 'meaning-zh' && (englishSpeechText(task.text) !== task.text ||
+      (task.kind === 'word-en' && synthesisText(task) !== (/[.!?]$/.test(task.text) ? task.text : task.text + '.')))
   ) : candidates;
   const counts = tasks.reduce((result, task) => {
     result[task.kind] = (result[task.kind] || 0) + 1;
@@ -157,8 +156,7 @@ async function main() {
     const destination = taskPath(task);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     const existing = previousByKey.get(task.kind + '\0' + task.text);
-    const aliasChanged = task.kind !== 'meaning-zh' && englishSpeechText(task.text) !== task.text
-      && (!existing || existing.synthesisText !== synthesisText(task));
+    const aliasChanged = task.kind !== 'meaning-zh' && existing && existing.synthesisText !== synthesisText(task);
     const reuse = !force && !pronunciationFixesOnly && !aliasChanged && fs.existsSync(destination);
     if (reuse) {
       skipped += 1;

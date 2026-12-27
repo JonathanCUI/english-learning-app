@@ -28,6 +28,7 @@ module.exports = function verifyPerfectRecords() {
   global.wx = {
     getStorageSync: (name) => storage[name],
     setStorageSync: (name, value) => { storage[name] = JSON.parse(JSON.stringify(value)); },
+    removeStorageSync: (name) => { delete storage[name]; },
     showToast() {}
   };
   Date.now = () => 1000;

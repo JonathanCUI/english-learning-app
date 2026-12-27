@@ -1,3 +1,5 @@
+const { equivalent, normalize } = require('./answer-equivalence.js');
+
 function shuffle(list) {
   const result = list.slice();
   for (let index = result.length - 1; index > 0; index -= 1) {
@@ -50,7 +52,8 @@ function spellingDistractors(answer, count) {
     if (index >= 0) variants.push(changeAt(lower, index, vowels[vowel]));
   });
 
-  const clean = shuffle(unique(variants).filter((value) => value && value !== lower));
+  const isEquivalent = value => equivalent({ english: source }, { english: value });
+  const clean = shuffle(unique(variants).filter((value) => value && !isEquivalent(value)));
   const fallbackLetters = ['e', 'a', 'i', 'o', 'u', 'n', 'r', 's'];
   let fallbackIndex = 0;
   while (clean.length < count) {
@@ -60,7 +63,7 @@ function spellingDistractors(answer, count) {
     const candidate = mode === 0
       ? lower + letter
       : (mode === 1 ? letter + lower : lower.slice(0, middle) + letter + lower.slice(middle));
-    if (candidate !== lower && clean.indexOf(candidate) < 0) clean.push(candidate);
+    if (!isEquivalent(candidate) && clean.indexOf(candidate) < 0) clean.push(candidate);
     fallbackIndex += 1;
   }
   return clean.slice(0, count);
@@ -68,7 +71,11 @@ function spellingDistractors(answer, count) {
 
 function spellingOptions(answer, count) {
   const total = count || 4;
-  return shuffle([answer].concat(spellingDistractors(answer, total - 1))).map((text, index) => ({
+  return makeOptions(shuffle([answer].concat(spellingDistractors(answer, total - 1))));
+}
+
+function makeOptions(values) {
+  return values.map((text, index) => ({
     id: index + '-' + text,
     label: ['A', 'B', 'C', 'D'][index] || String(index + 1),
     text,
@@ -78,18 +85,17 @@ function spellingOptions(answer, count) {
 
 function quizOptions(words, target, direction, count) {
   const answer = direction === 'en-zh' ? target.chinese : target.english;
-  const pool = shuffle(words.filter((word) => word.english !== target.english));
+  const pool = shuffle(words.filter((word) => !equivalent(word, target)));
   const values = [answer];
+  const selected = [target];
   pool.forEach((word) => {
     const candidate = direction === 'en-zh' ? word.chinese : word.english;
-    if (values.indexOf(candidate) < 0 && values.length < (count || 4)) values.push(candidate);
+    if (!selected.some(item => equivalent(item, word)) && !values.some(value => normalize(value) === normalize(candidate)) && values.length < (count || 4)) {
+      values.push(candidate);
+      selected.push(word);
+    }
   });
-  return shuffle(values).map((text, index) => ({
-    id: index + '-' + text,
-    label: ['A', 'B', 'C', 'D'][index] || String(index + 1),
-    text,
-    state: ''
-  }));
+  return makeOptions(shuffle(values));
 }
 
 function buildQuiz(words) {
@@ -102,6 +108,7 @@ function buildQuiz(words) {
 
 module.exports = {
   shuffle,
+  makeOptions,
   spellingDistractors,
   spellingOptions,
   quizOptions,

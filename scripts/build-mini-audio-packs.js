@@ -15,8 +15,10 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 if (!Array.isArray(manifest) || manifest.length === 0) throw new Error('语音清单为空');
 
 const items = manifest.map((entry) => {
-  const source = path.resolve(sourceRoot, entry.file);
-  if (!source.startsWith(sourceRoot + path.sep) || !fs.existsSync(source)) {
+  // Reviewed first word of “No, thank you.”, cut in the pause before “thank”.
+  const useNoClip = entry.kind === 'word-en' && entry.text === 'no';
+  const source = useNoClip ? path.join(root, 'assets', 'no-word.mp3') : path.resolve(sourceRoot, entry.file);
+  if ((!useNoClip && !source.startsWith(sourceRoot + path.sep)) || !fs.existsSync(source)) {
     throw new Error('缺少或越界的语音文件：' + entry.file);
   }
   return { entry, source, size: fs.statSync(source).size };
@@ -102,20 +104,17 @@ packs.forEach((pack) => {
   });
 });
 
-const audioMapSource = [
-  '// 此文件由 scripts/build-mini-audio-packs.js 自动生成，请勿手工修改。',
-  'module.exports = ' + JSON.stringify(audioMap, null, 2) + ';',
-  ''
-].join('\n');
+const audioMapSource = require('./serialize-mini-audio.js')(audioMap);
 fs.writeFileSync(path.join(miniRoot, 'data', 'audio.js'), audioMapSource);
 
 const appJsonPath = path.join(miniRoot, 'app.json');
 const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+const otherPackages = (appJson.subpackages || []).filter((pack) => !/^audio-(?:g\d+s\d+u\d+|unit-\d+)$/.test(pack.root));
 appJson.subpackages = packs.map((pack) => ({
   root: pack.root,
   name: pack.name,
   pages: ['pages/index/index']
-}));
+})).concat(otherPackages);
 fs.writeFileSync(appJsonPath, JSON.stringify(appJson, null, 2) + '\n');
 
 packs.forEach((pack) => {

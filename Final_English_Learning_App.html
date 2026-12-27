@@ -11,6 +11,7 @@
     <script src="data/image-corrections.js"></script>
     <script src="data/english-speech-text.js"></script>
     <script src="miniprogram/utils/perfect-records.js"></script>
+    <script src="miniprogram/utils/answer-equivalence.js"></script>
     <script>
         // 嵌入式词汇数据 - 最终版本
         const VOCABULARY = {
@@ -775,6 +776,11 @@
         .spelling-option.correct .spelling-option-label { background: #4CAF50; }
         .spelling-option.incorrect .spelling-option-label { background: #f44336; }
         .spelling-option-word { flex: 1; text-align: center; }
+        .spelling-option-word, .quiz-option, .spelling-option, .word-text,
+        .error-word-english, #quiz-question-text, #spelling-question-text {
+            min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+            box-sizing: border-box; height: auto;
+        }
         .spelling-actions {
             display: flex; justify-content: center; gap: 12px; margin-bottom: 8px;
         }
@@ -2105,7 +2111,7 @@
 
             function addCandidate(candidate) {
                 const cleaned = candidate.trim().replace(/\s{2,}/g, ' ');
-                if (cleaned && cleaned.toLowerCase() !== normalizedCorrect) {
+                if (cleaned && !AnswerEquivalence.equivalent({ english: correct }, { english: cleaned })) {
                     candidates.add(cleaned);
                 }
             }
@@ -2329,10 +2335,13 @@
 
             const wrongOptions = [];
             const availableWords = allWords.filter(word => {
-                return word.english !== targetWord.english && word.chinese !== targetWord.chinese;
+                return !AnswerEquivalence.equivalent(word, targetWord);
             });
 
-            const selectedWrongWords = [...availableWords].sort(() => Math.random() - 0.5).slice(0, 3);
+            const selectedWrongWords = [];
+            [...availableWords].sort(() => Math.random() - 0.5).forEach(word => {
+                if (selectedWrongWords.length < 3 && !selectedWrongWords.some(other => AnswerEquivalence.equivalent(word, other))) selectedWrongWords.push(word);
+            });
 
             selectedWrongWords.forEach(word => {
                 const wrongText = answerType === 'english' ? word.english : word.chinese;
@@ -2344,13 +2353,7 @@
                 }
             });
 
-            while (wrongOptions.length < 3) {
-                const fallbackText = answerType === 'english' ? '???' : '？？？';
-                wrongOptions.push({
-                    text: fallbackText,
-                    correct: false
-                });
-            }
+            // Prefer fewer unambiguous choices to synonyms or duplicate placeholders.
 
             options.push(...wrongOptions);
             return options.sort(() => Math.random() - 0.5);

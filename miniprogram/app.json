@@ -229,6 +229,34 @@
       "pages": [
         "pages/index/index"
       ]
+    },
+    {
+      "root": "cards-journey",
+      "name": "cards-journey",
+      "pages": [
+        "pages/album/index"
+      ]
+    },
+    {
+      "root": "cards-kingdoms",
+      "name": "cards-kingdoms",
+      "pages": [
+        "pages/album/index"
+      ]
+    },
+    {
+      "root": "cards-marsh",
+      "name": "cards-marsh",
+      "pages": [
+        "pages/album/index"
+      ]
+    },
+    {
+      "root": "cards-myth",
+      "name": "cards-myth",
+      "pages": [
+        "pages/album/index"
+      ]
     }
   ]
 }

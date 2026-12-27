@@ -1,14 +1,14 @@
 const vocabulary = require('../../data/vocabulary.js');
 const { enrichWords } = require('../../data/atlas.js');
 const shopCatalog = require('../../data/shop.js');
+const cardSets = require('../../data/card-sets.js');
 const game = require('../../utils/game.js');
 const speech = require('../../utils/speech.js');
 const records = require('../../utils/perfect-records.js');
+const progress = require('../../utils/activity-progress.js');
+const { loadEconomy, saveEconomy } = require('../../utils/economy.js');
 
 const STORAGE = {
-  economy: 'starlightEconomyV1',
-  coins: 'starlightCoins',
-  purchased: 'purchasedShopItems',
   errors: 'englishErrorBook',
   pendingView: 'starlightPendingMainView',
   activityLaunch: 'starlightActivityLaunch'
@@ -17,7 +17,10 @@ const STORAGE = {
 const GRADE_LABELS = { grade1: '一年级', grade2: '二年级', grade3: '三年级' };
 const SEMESTERS = ['上学期', '下学期'];
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-const ERROR_SESSION = 'starlightErrorPracticeSession';
+
+function exitWarning(mode) {
+  return '返回后，这次“' + progress.labels[mode] + '”的进度会清空，下次要从头开始。';
+}
 
 function audioRoot(grade, semester, unit) {
   const gradeNumber = String(grade).replace('grade', '');
@@ -78,46 +81,6 @@ function shareTitle(data) {
   return '和我一起学英语｜' + GRADE_LABELS[selection.grade] + ' · ' + selection.semester + ' · ' + (selection.unit === 'welcome' ? 'Welcome' : selection.unit.replace('unit', 'Unit '));
 }
 
-function normalizedCoins(value) {
-  const coins = Number(value);
-  return Number.isFinite(coins) && coins > 0 ? Math.floor(coins) : 0;
-}
-
-function normalizedPurchases(value) {
-  if (!Array.isArray(value)) return [];
-  return value.filter((name, index) => (
-    typeof name === 'string'
-    && value.indexOf(name) === index
-    && shopCatalog.some((item) => item.name === name)
-  ));
-}
-
-function loadEconomy() {
-  const saved = wx.getStorageSync(STORAGE.economy);
-  if (saved && typeof saved === 'object') {
-    return {
-      coins: normalizedCoins(saved.coins),
-      purchasedItems: normalizedPurchases(saved.purchasedItems)
-    };
-  }
-  return {
-    coins: normalizedCoins(wx.getStorageSync(STORAGE.coins)),
-    purchasedItems: normalizedPurchases(wx.getStorageSync(STORAGE.purchased))
-  };
-}
-
-function saveEconomy(coins, purchasedItems, perfectRecords) {
-  const economy = {
-    coins: normalizedCoins(coins),
-    purchasedItems: normalizedPurchases(purchasedItems),
-    perfectRecords: perfectRecords || (wx.getStorageSync(STORAGE.economy) || {}).perfectRecords || {}
-  };
-  wx.setStorageSync(STORAGE.economy, economy);
-  wx.setStorageSync(STORAGE.coins, economy.coins);
-  wx.setStorageSync(STORAGE.purchased, economy.purchasedItems);
-  return economy;
-}
-
 function createPageConfig() {
   return {
   data: {
@@ -173,14 +136,16 @@ function createPageConfig() {
       { value: 'collection', label: '收藏奖励' }
     ],
     shopCategory: 'all',
+    albumCount: 0,
     shopItems: [],
     shopProgress: '已收藏 0 / 20'
   },
 
   onLoad(options) {
-    const storedLaunch = isAudioPage() ? (wx.getStorageSync(STORAGE.activityLaunch) || {}) : {};
+    this._audioPage = isAudioPage();
+    const storedLaunch = this._audioPage ? (wx.getStorageSync(STORAGE.activityLaunch) || {}) : {};
     const launchOptions = Object.assign({}, options || {}, storedLaunch);
-    if (isAudioPage()) wx.removeStorageSync(STORAGE.activityLaunch);
+    wx.removeStorageSync(STORAGE.activityLaunch);
     const economy = loadEconomy();
     const coins = economy.coins;
     const purchasedItems = economy.purchasedItems;
@@ -193,6 +158,18 @@ function createPageConfig() {
       this.refreshErrorEntries();
       this.refreshShop('all');
       this.refreshWords(() => {
+        // A fresh launch (including a restored audio route) must ask first.
+        // An internal navigation following confirmation must not ask again.
+        if (!storedLaunch.activity) {
+          const saved = progress.read();
+          if (saved) return this.offerResume(saved);
+          if (!this._audioPage) return;
+        }
+        if (storedLaunch.resume) {
+          const saved = progress.read();
+          if (saved) return this.resumeActivity(saved);
+          return this.returnHome();
+        }
         if (launchOptions.activity && !this.data.currentWords.length) {
           wx.showModal({
             title: '选择信息失效',
@@ -208,12 +185,20 @@ function createPageConfig() {
         if (launchOptions.activity === 'learning') this.beginLearning();
         else if (launchOptions.activity === 'quiz') this.beginQuiz();
         else if (launchOptions.activity === 'spelling') this.beginSpelling();
-        else if (launchOptions.activity === 'errorPractice') this.restoreErrorPractice();
+        else if (launchOptions.activity === 'errorPractice') this.returnHome();
       });
     });
   },
 
   onShow() {
+    // Returning to an existing home page via the native Back button is an
+    // intentional exit. Unloading a page alone can also mean process eviction.
+    if (this._openedActivity) {
+      this._openedActivity = false;
+      progress.clear();
+      // Native Back from error practice must also land on the unit picker.
+      if (this.data.view === 'errors') this.setData({ view: 'home' });
+    }
     this.refreshRecordLabels();
     const economy = loadEconomy();
     const errorBook = wx.getStorageSync(STORAGE.errors) || {};
@@ -224,14 +209,39 @@ function createPageConfig() {
     }, () => {
       this.refreshErrorEntries();
       this.refreshShop(this.data.shopCategory);
-      if (!isAudioPage() && wx.getStorageSync(STORAGE.pendingView) === 'shop') {
+      const pendingView = wx.getStorageSync(STORAGE.pendingView);
+      if (!this._audioPage && (pendingView === 'shop' || pendingView === 'home')) {
         wx.removeStorageSync(STORAGE.pendingView);
-        this.setData({ view: 'shop' });
+        this.setData({ view: pendingView });
       }
     });
+    if (this._paused && !this._prompting) {
+      const saved = progress.read();
+      if (saved) this.offerResume(saved);
+      else this.returnHome();
+    }
+  },
+
+  onHide() {
+    if (this._leaving || this._paused || !progress.labels[this.data.view]) return;
+    speech.stop();
+    if (this._feedback && this._feedback.last) {
+      this.advanceQuestion();
+      return;
+    }
+    // The exit dialog already saved the time when it opened. Its callbacks
+    // must not discard a session that was resumed after backgrounding.
+    if (!this._exitPrompt) progress.save(this.data, this._timedRun);
+    this._exitPrompt = null;
+    this._paused = true;
+    this._feedback = null;
   },
 
   onUnload() {
+    this.setBackGuard(false);
+    this._exitPrompt = null;
+    this._leaving = true;
+    this._feedback = null;
     this._timedRun = null;
     speech.stop();
   },
@@ -304,13 +314,163 @@ function createPageConfig() {
     speech.setScope(selectedGrade, selectedSemester, selectedUnit);
   },
 
-  goHome() {
-    this._timedRun = null;
-    speech.stop();
-    if (isAudioPage()) {
-      wx.navigateBack({ delta: 1 });
+  offerResume(saved) {
+    if (this._prompting || this._leaving) return;
+    this._paused = true;
+    this._prompting = true;
+    const unit = GRADE_LABELS[saved.grade] + ' · ' + saved.semester + ' · ' + this.data.unitLabels[saved.unit];
+    const item = saved.mode === 'learning' ? '个单词' : '题';
+    wx.showModal({
+      title: '上次的' + progress.labels[saved.mode] + '还没完成',
+      content: unit + '\n一共 ' + saved.order.length + ' ' + item + '，要从第 ' + (saved.index + 1) + ' ' + item + '继续吗？',
+      confirmText: '继续练习',
+      cancelText: '回到首页',
+      success: (result) => {
+        this._prompting = false;
+        if (this._leaving) return;
+        if (result.confirm) this.resumeActivity(saved);
+        else this.returnHome();
+      },
+      fail: () => {
+        this._prompting = false;
+        if (this._leaving) return;
+        if (this._audioPage) this.resumeActivity(saved);
+        else {
+          this._paused = false;
+          wx.showToast({ title: '进度已保存，请重新进入', icon: 'none' });
+        }
+      }
+    });
+  },
+
+  resumeActivity(saved) {
+    const { mode, grade, semester, unit, index, score, order, options } = saved;
+    this._paused = false;
+    if (currentRoute().indexOf(audioRoot(grade, semester, unit) + '/') !== 0) {
+      this.navigateActivity(mode, saved, true);
       return;
     }
+    if (this.data.selectedGrade !== grade || this.data.selectedSemester !== semester ||
+        this.data.selectedUnit !== unit || !this.data.currentWords.length) {
+      this.setData({ selectedGrade: grade, selectedSemester: semester, selectedUnit: unit });
+      this.refreshWords();
+    }
+    const words = this.data.currentWords;
+    this.setBackGuard(true, mode);
+    if (mode === 'learning') {
+      this.setData({ view: mode, currentWordIndex: words.findIndex(word => word.english === order[index]) });
+      this.showLearningWord(saved.showDetails === true);
+      return;
+    }
+    if (mode === 'errorPractice') {
+      this.setData({ view: mode, errorPracticeWords: saved.entries, errorPracticeIndex: index, errorPracticeScore: score });
+      this.renderErrorPractice(options);
+      return;
+    }
+    const ordered = order.map(english => words.find(word => word.english === english));
+    this.beginTimedRun(mode, order.length);
+    this._timedRun.startedAt -= saved.elapsed;
+    if (mode === 'quiz') {
+      const quizQuestions = ordered.map((word, i) => ({
+        id: i + '-' + word.english, word, direction: saved.directions[i]
+      }));
+      this.setData({ view: mode, quizQuestions, quizIndex: index, quizScore: score });
+      this.renderQuiz(options);
+    } else {
+      this.setData({ view: mode, spellingWords: ordered, spellingIndex: index, spellingScore: score });
+      this.renderSpelling(options);
+    }
+  },
+
+  navigateActivity(activity, selection, resume = false) {
+    const { grade, semester, unit } = selection;
+    const redirect = this._audioPage;
+    if (redirect) {
+      this.setBackGuard(false);
+      this._leaving = true;
+    } else this._openedActivity = true;
+    wx.setStorageSync(STORAGE.activityLaunch, { activity, grade, semester, unit, resume });
+    const navigation = {
+      url: activityUrl(activity, grade, semester, unit),
+      fail: () => {
+        wx.removeStorageSync(STORAGE.activityLaunch);
+        this._openedActivity = false;
+        this._leaving = false;
+        if (redirect && progress.labels[this.data.view]) this.setBackGuard(true, this.data.view);
+        if (resume) {
+          const saved = progress.read();
+          if (saved) return this.offerResume(saved);
+        }
+        wx.showToast({ title: '加载失败，请再试一次', icon: 'none' });
+      }
+    };
+    if (redirect) wx.redirectTo(navigation);
+    else wx.navigateTo(navigation);
+  },
+
+  leaveActivity(view) {
+    this.setBackGuard(false);
+    this._exitPrompt = null;
+    progress.clear();
+    this._paused = false;
+    this._leaving = true;
+    this._feedback = null;
+    this._timedRun = null;
+    speech.stop();
+    wx.setStorageSync(STORAGE.pendingView, view);
+    if (getCurrentPages().length > 1) wx.navigateBack({ delta: 1 });
+    else wx.reLaunch({ url: '/pages/index/index' });
+  },
+
+  // The WeChat navigation bar doesn't dispatch our WXML tap handler.
+  setBackGuard(enabled, mode) {
+    if (!this._audioPage || typeof wx.enableAlertBeforeUnload !== 'function' ||
+        typeof wx.disableAlertBeforeUnload !== 'function') return;
+    if (enabled) {
+      this._backGuard = true;
+      wx.enableAlertBeforeUnload({ message: exitWarning(mode) + '确定返回首页吗？' });
+    } else if (this._backGuard) {
+      this._backGuard = false;
+      wx.disableAlertBeforeUnload({});
+    }
+  },
+
+  goHome() {
+    if (this._exitPrompt || this._prompting || this._paused || this._leaving) return;
+    const mode = this.data.view;
+    if (!progress.labels[mode] || (this._feedback && this._feedback.last)) return this.returnHome();
+
+    const prompt = { openedAt: Date.now() };
+    this._exitPrompt = prompt;
+    progress.save(this.data, this._timedRun);
+    const resolve = (confirmed) => {
+      if (this._exitPrompt !== prompt || this._leaving) return;
+      this._exitPrompt = null;
+      if (confirmed) return this.returnHome();
+      if (this._timedRun) this._timedRun.startedAt += Math.max(0, Date.now() - prompt.openedAt);
+      if (this._feedback && this._feedback.ready) this.advanceQuestion();
+    };
+    wx.showModal({
+      title: '确定要返回首页吗？',
+      content: exitWarning(mode),
+      cancelText: '继续学习',
+      confirmText: '放弃进度',
+      confirmColor: '#c44332',
+      success: (result) => resolve(result.confirm === true),
+      fail: () => resolve(false)
+    });
+  },
+
+  returnHome() {
+    if (isAudioPage()) {
+      this.leaveActivity('home');
+      return;
+    }
+    if (this._paused || progress.labels[this.data.view]) progress.clear();
+    this._paused = false;
+    this._feedback = null;
+    this._timedRun = null;
+    speech.stop();
     this.setData({ view: 'home', answerLocked: false, answerStatus: '' });
     this.refreshErrorEntries();
   },
@@ -330,13 +490,7 @@ function createPageConfig() {
       return true;
     }
     if (currentRoute().indexOf(audioRoot(selectedGrade, selectedSemester, selectedUnit) + '/') === 0) return false;
-    wx.setStorageSync(STORAGE.activityLaunch, {
-      activity,
-      grade: selectedGrade,
-      semester: selectedSemester,
-      unit: selectedUnit
-    });
-    wx.navigateTo({ url: activityUrl(activity, selectedGrade, selectedSemester, selectedUnit) });
+    this.navigateActivity(activity, shareSelection(this.data));
     return true;
   },
 
@@ -346,12 +500,15 @@ function createPageConfig() {
   },
 
   beginLearning() {
-    this.setData({ view: 'learning', currentWordIndex: 0, showDetails: false }, () => this.showLearningWord());
+    this.setBackGuard(true, 'learning');
+    this.setData({ view: 'learning', currentWordIndex: 0 });
+    this.showLearningWord();
   },
 
-  showLearningWord() {
+  showLearningWord(showDetails = false) {
     const currentWord = this.data.currentWords[this.data.currentWordIndex] || {};
-    this.setData({ currentWord, showDetails: false, wordImageFailed: false });
+    this.setData({ currentWord, showDetails, wordImageFailed: false });
+    progress.save(this.data);
   },
 
   handleWordImageError(event) {
@@ -363,18 +520,21 @@ function createPageConfig() {
   previousWord() {
     const length = this.data.currentWords.length;
     const currentWordIndex = (this.data.currentWordIndex - 1 + length) % length;
-    this.setData({ currentWordIndex }, () => this.showLearningWord());
+    this.setData({ currentWordIndex });
+    this.showLearningWord();
   },
 
   nextWord() {
     const length = this.data.currentWords.length;
     const currentWordIndex = (this.data.currentWordIndex + 1) % length;
-    this.setData({ currentWordIndex }, () => this.showLearningWord());
+    this.setData({ currentWordIndex });
+    this.showLearningWord();
   },
 
   toggleDetails() {
     const showDetails = !this.data.showDetails;
     this.setData({ showDetails });
+    progress.save(this.data);
     if (showDetails) speech.speak(this.data.currentWord.chinese, 'zh_CN', 'meaning-zh');
   },
 
@@ -392,6 +552,7 @@ function createPageConfig() {
   },
 
   beginQuiz() {
+    this.setBackGuard(true, 'quiz');
     const quizQuestions = game.buildQuiz(this.data.currentWords);
     this.beginTimedRun('quiz', quizQuestions.length);
     this.setData({
@@ -401,10 +562,11 @@ function createPageConfig() {
       quizScore: 0,
       answerLocked: false,
       answerStatus: ''
-    }, () => this.renderQuiz());
+    });
+    this.renderQuiz();
   },
 
-  renderQuiz() {
+  renderQuiz(savedOptions) {
     const question = this.data.quizQuestions[this.data.quizIndex];
     if (!question) {
       this.finishActivity('测验完成', this.data.quizScore, this.data.quizQuestions.length);
@@ -412,7 +574,7 @@ function createPageConfig() {
     }
     const quizPrompt = question.direction === 'en-zh' ? question.word.english : question.word.chinese;
     const quizInstruction = question.direction === 'en-zh' ? '请选择正确的中文意思' : '请选择正确的英文单词';
-    const quizOptions = game.quizOptions(this.data.currentWords, question.word, question.direction, 4);
+    const quizOptions = savedOptions || game.quizOptions(this.data.currentWords, question.word, question.direction, 4);
     this.setData({
       currentWord: question.word,
       quizPrompt,
@@ -422,10 +584,11 @@ function createPageConfig() {
       answerStatus: '',
       wordImageFailed: false
     });
+    progress.save(this.data, this._timedRun);
   },
 
-  async chooseQuizOption(event) {
-    if (this.data.answerLocked) return;
+  chooseQuizOption(event) {
+    if (this.data.answerLocked || this._paused || this._leaving) return;
     const run = this._timedRun;
     if (run && this.data.quizIndex === this.data.quizQuestions.length - 1) run.endedAt = Date.now();
     const selectedText = event.currentTarget.dataset.text;
@@ -444,10 +607,7 @@ function createPageConfig() {
     });
     if (correct) this.addCoins(1);
     else this.addError(question.word, '中英文测验');
-    await speech.speakPair(question.word);
-    await wait(450);
-    if (this._timedRun !== run || this.data.view !== 'quiz') return;
-    this.setData({ quizIndex: this.data.quizIndex + 1 }, () => this.renderQuiz());
+    return this.playFeedback(question.word);
   },
 
   startSpelling() {
@@ -456,6 +616,7 @@ function createPageConfig() {
   },
 
   beginSpelling() {
+    this.setBackGuard(true, 'spelling');
     // Every word in the selected unit should be reviewed, including units with more than ten words.
     const spellingWords = game.shuffle(this.data.currentWords);
     this.beginTimedRun('spelling', spellingWords.length);
@@ -466,10 +627,11 @@ function createPageConfig() {
       spellingScore: 0,
       answerLocked: false,
       answerStatus: ''
-    }, () => this.renderSpelling());
+    });
+    this.renderSpelling();
   },
 
-  renderSpelling() {
+  renderSpelling(savedOptions) {
     const currentWord = this.data.spellingWords[this.data.spellingIndex];
     if (!currentWord) {
       this.finishActivity('拼写练习完成', this.data.spellingScore, this.data.spellingWords.length);
@@ -477,15 +639,16 @@ function createPageConfig() {
     }
     this.setData({
       currentWord,
-      spellingOptions: game.spellingOptions(currentWord.english, 4),
+      spellingOptions: savedOptions || game.spellingOptions(currentWord.english, 4),
       answerLocked: false,
       answerStatus: '',
       wordImageFailed: false
     });
+    progress.save(this.data, this._timedRun);
   },
 
-  async chooseSpellingOption(event) {
-    if (this.data.answerLocked) return;
+  chooseSpellingOption(event) {
+    if (this.data.answerLocked || this._paused || this._leaving) return;
     const run = this._timedRun;
     if (run && this.data.spellingIndex === this.data.spellingWords.length - 1) run.endedAt = Date.now();
     const selectedText = event.currentTarget.dataset.text;
@@ -503,17 +666,15 @@ function createPageConfig() {
     });
     if (correct) this.addCoins(1);
     else this.addError(word, '拼写练习', selectedText);
-    await speech.speakPair(word);
-    await wait(450);
-    if (this._timedRun !== run || this.data.view !== 'spelling') return;
-    this.setData({ spellingIndex: this.data.spellingIndex + 1 }, () => this.renderSpelling());
+    return this.playFeedback(word);
   },
 
   skipSpelling() {
-    if (this.data.answerLocked) return;
+    if (this.data.answerLocked || this._paused || this._leaving) return;
     const word = this.data.currentWord;
     this.addError(word, '拼写练习', '跳过');
-    this.setData({ spellingIndex: this.data.spellingIndex + 1 }, () => this.renderSpelling());
+    this.setData({ spellingIndex: this.data.spellingIndex + 1 });
+    this.renderSpelling();
   },
 
   pronounceSpelling() {
@@ -524,6 +685,38 @@ function createPageConfig() {
     return this.data.view === 'spelling'
       ? this.chooseSpellingOption(event)
       : this.chooseErrorPracticeOption(event);
+  },
+
+  async playFeedback(word) {
+    const mode = this.data.view;
+    const total = (mode === 'quiz' ? this.data.quizQuestions : this.data[mode + 'Words']).length;
+    const next = this.data[mode + 'Index'] + 1;
+    const feedback = { mode, next, last: next === total };
+    this._feedback = feedback;
+    // Commit the answer before audio starts. A suspended page may never get
+    // the audio callback, or that callback may arrive after a new run starts.
+    if (feedback.last) {
+      this.setBackGuard(false);
+      progress.clear();
+      this.settleRecord(this.data[mode + 'Score'], total);
+    } else {
+      progress.save(this.data, this._timedRun);
+    }
+    await speech.speakPair(word);
+    await wait(450);
+    if (this._feedback !== feedback) return;
+    // Never move to the next question (or audio package) under the dialog.
+    if (this._exitPrompt) feedback.ready = true;
+    else this.advanceQuestion();
+  },
+
+  advanceQuestion() {
+    const { mode, next } = this._feedback;
+    this._feedback = null;
+    this.setData({ [mode + 'Index']: next });
+    if (mode === 'quiz') this.renderQuiz();
+    else if (mode === 'spelling') this.renderSpelling();
+    else this.renderErrorPractice();
   },
 
   beginTimedRun(mode, total) {
@@ -537,7 +730,7 @@ function createPageConfig() {
   refreshRecordLabels() {
     const { selectedGrade: grade, selectedSemester: semester, selectedUnit: unit } = this.data;
     const words = ((vocabulary[grade] || {})[semester] || {})[unit] || [];
-    const saved = (wx.getStorageSync(STORAGE.economy) || {}).perfectRecords || {};
+    const saved = loadEconomy().perfectRecords;
     const label = (mode) => {
       const record = saved[records.key(grade, semester, unit, mode)];
       return !words.length ? '选好单元查看纪录' : records.valid(record, words.length) ? '全对最快：' + records.format(record.ms) : '全对最快：暂无纪录';
@@ -545,12 +738,12 @@ function createPageConfig() {
     this.setData({ quizRecordLabel: label('quiz'), spellingRecordLabel: label('spelling') });
   },
 
-  finishActivity(title, score, total) {
+  settleRecord(score, total) {
     let recordMessage = '';
     if (this._timedRun && this._timedRun.mode === this.data.view) {
+      if (this._timedRun.done) return this._timedRun.message;
       const economy = loadEconomy();
-      const savedRecords = (wx.getStorageSync(STORAGE.economy) || {}).perfectRecords || {};
-      const result = records.settle(savedRecords, this._timedRun, score, total, Date.now());
+      const result = records.settle(economy.perfectRecords, this._timedRun, score, total, Date.now());
       if (result) {
         recordMessage = result.message;
         if (result.changed) {
@@ -563,7 +756,15 @@ function createPageConfig() {
           }
         }
       }
+      this._timedRun.message = recordMessage;
     }
+    return recordMessage;
+  },
+
+  finishActivity(title, score, total) {
+    this.setBackGuard(false);
+    progress.clear();
+    const recordMessage = this.settleRecord(score, total);
     const percentage = total ? Math.round((score / total) * 100) : 0;
     this.setData({
       view: 'complete',
@@ -644,74 +845,47 @@ function createPageConfig() {
 
   startErrorPractice() {
     if (!this.data.errorEntries.length) return;
-    const errorPracticeWords = game.shuffle(this.data.errorEntries);
-    wx.setStorageSync(ERROR_SESSION, { entries: errorPracticeWords, index: 0, score: 0 });
-    const first = errorPracticeWords[0];
-    wx.setStorageSync(STORAGE.activityLaunch, {
-      activity: 'errorPractice',
-      grade: first.grade,
-      semester: first.semester,
-      unit: first.unit
-    });
-    wx.navigateTo({ url: activityUrl('errorPractice', first.grade, first.semester, first.unit) });
+    const entries = game.shuffle(this.data.errorEntries);
+    if (progress.startErrors(entries)) this.navigateActivity('errorPractice', entries[0], true);
   },
 
-  restoreErrorPractice() {
-    const session = wx.getStorageSync(ERROR_SESSION) || {};
-    const errorPracticeWords = Array.isArray(session.entries) ? session.entries : [];
-    const errorPracticeIndex = Number(session.index) || 0;
-    const errorPracticeScore = Number(session.score) || 0;
-    this.setData({
-      view: 'errorPractice',
-      errorPracticeWords,
-      errorPracticeIndex,
-      errorPracticeScore,
-      answerLocked: false,
-      answerStatus: ''
-    }, () => this.renderErrorPractice());
-  },
-
-  renderErrorPractice() {
+  renderErrorPractice(savedOptions) {
     const entry = this.data.errorPracticeWords[this.data.errorPracticeIndex];
     if (!entry) {
-      wx.removeStorageSync(ERROR_SESSION);
       this.finishActivity('错题复习完成', this.data.errorPracticeScore, this.data.errorPracticeWords.length);
       return;
     }
     if (entry.grade !== this.data.selectedGrade || entry.semester !== this.data.selectedSemester || entry.unit !== this.data.selectedUnit) {
-      wx.setStorageSync(STORAGE.activityLaunch, {
-        activity: 'errorPractice',
-        grade: entry.grade,
-        semester: entry.semester,
-        unit: entry.unit
-      });
-      wx.redirectTo({ url: activityUrl('errorPractice', entry.grade, entry.semester, entry.unit) });
+      this.navigateActivity('errorPractice', entry, true);
       return;
     }
     speech.setScope(entry.grade, entry.semester, entry.unit);
+    const currentWord = this.data.currentWords.find(word => word.english === entry.english);
     this.setData({
-      currentWord: entry.word,
-      spellingOptions: game.spellingOptions(entry.word.english, 4),
+      currentWord,
+      spellingOptions: savedOptions || game.spellingOptions(currentWord.english, 4),
       answerLocked: false,
       answerStatus: '',
       wordImageFailed: false
     });
+    progress.save(this.data);
   },
 
-  async chooseErrorPracticeOption(event) {
-    if (this.data.answerLocked) return;
+  chooseErrorPracticeOption(event) {
+    if (this.data.answerLocked || this._paused || this._leaving) return;
     const entry = this.data.errorPracticeWords[this.data.errorPracticeIndex];
+    const word = this.data.currentWord;
     const selectedText = event.currentTarget.dataset.text;
-    const correct = selectedText === entry.word.english;
+    const correct = selectedText === word.english;
     const spellingOptions = this.data.spellingOptions.map((option) => Object.assign({}, option, {
-      state: option.text === entry.word.english ? 'correct' : (option.text === selectedText ? 'wrong' : '')
+      state: option.text === word.english ? 'correct' : (option.text === selectedText ? 'wrong' : '')
     }));
     const errorPracticeScore = this.data.errorPracticeScore + (correct ? 1 : 0);
     this.setData({
       answerLocked: true,
       spellingOptions,
       errorPracticeScore,
-      answerStatus: (correct ? '已经记住啦！ ' : '再看一遍：') + entry.word.english + ' · ' + entry.word.chinese
+      answerStatus: (correct ? '已经记住啦！ ' : '再看一遍：') + word.english + ' · ' + word.chinese
     });
     if (correct) {
       const errorBook = Object.assign({}, this.data.errorBook);
@@ -720,21 +894,12 @@ function createPageConfig() {
       wx.setStorageSync(STORAGE.errors, errorBook);
       this.addCoins(3);
     }
-    await speech.speakPair(entry.word);
-    await wait(450);
-    const errorPracticeIndex = this.data.errorPracticeIndex + 1;
-    wx.setStorageSync(ERROR_SESSION, {
-      entries: this.data.errorPracticeWords,
-      index: errorPracticeIndex,
-      score: errorPracticeScore
-    });
-    this.setData({ errorPracticeIndex }, () => this.renderErrorPractice());
+    return this.playFeedback(word);
   },
 
   openShop() {
     if (isAudioPage()) {
-      wx.setStorageSync(STORAGE.pendingView, 'shop');
-      wx.navigateBack({ delta: 1 });
+      this.leaveActivity('shop');
       return;
     }
     const economy = loadEconomy();
@@ -749,16 +914,29 @@ function createPageConfig() {
     this.refreshShop(event.currentTarget.dataset.value);
   },
 
+  openAlbum() {
+    if (this._openingAlbum) return;
+    this._openingAlbum = true;
+    wx.navigateTo({
+      url: '/cards-journey/pages/album/index',
+      fail: () => wx.showToast({ title: '卡册加载失败，请再试一次', icon: 'none' }),
+      complete: () => { this._openingAlbum = false; }
+    });
+  },
+
   refreshShop(category) {
     const shopCategory = category || 'all';
-    const purchasedItems = normalizedPurchases(this.data.purchasedItems);
+    const purchasedItems = this.data.purchasedItems;
     const shopItems = shopCatalog
       .filter((item) => shopCategory === 'all' || item.category === shopCategory)
       .map((item) => Object.assign({}, item, {
         purchased: purchasedItems.indexOf(item.name) >= 0,
         affordable: this.data.coins >= item.price
       }));
+    const owned = new Set(loadEconomy().cardIds);
+    const albumCount = cardSets.reduce((n, series) => n + series.cards.filter(card => owned.has(card.id)).length, 0);
     this.setData({
+      albumCount,
       shopCategory,
       shopItems,
       shopProgress: '已收藏 ' + purchasedItems.length + ' / ' + shopCatalog.length

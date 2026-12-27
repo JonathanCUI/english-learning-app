@@ -260,6 +260,17 @@
       <view class="shop-copy">用认真学习赚到的金币，收藏喜欢的奖励。</view>
       <view class="shop-balance"><text class="coin-star-icon">★</text> {{coins}} 枚</view>
     </view>
+    <button class="album-link" bindtap="openAlbum">
+      <view class="album-covers">
+        <image class="cover-back" src="/assets/shop/myth-18.jpg" mode="aspectFill"></image>
+        <image class="cover-front" src="/assets/shop/journey-20.jpg" mode="aspectFill"></image>
+      </view>
+      <view class="album-entry">
+        <view class="album-heading">星光收藏馆</view>
+        <view>四套故事卡 · 已集 {{albumCount}} / 100</view>
+      </view>
+      <view class="album-arrow">去看看 ›</view>
+    </button>
     <scroll-view scroll-x class="filter-scroll" enhanced show-scrollbar="{{false}}">
       <view class="filter-row">
         <button

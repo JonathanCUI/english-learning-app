@@ -1,0 +1,102 @@
+<view class="album theme-{{id}} safe-bottom">
+  <view class="mast">
+    <view class="shelf">
+      <button wx:for="{{tabs}}" wx:key="id" class="tab {{id === item.id ? 'active' : ''}}"
+        bindtap="switchSeries" data-id="{{item.id}}">
+        <view>{{item.title}}</view>
+        <view class="tab-number">{{item.count === item.total ? '★ 已集齐' : item.count + ' / ' + item.total}}</view>
+      </button>
+    </view>
+    <view class="cover">
+      <view class="info">
+        <view class="kicker">◆  {{subtitle}}  ◆</view>
+        <view class="book-title">{{title}}</view>
+        <view class="book-meta">已收藏 {{count}} / {{total}} 张</view>
+        <view class="progress"><view style="width:{{count * 100 / total}}%"></view></view>
+      </view>
+      <view class="fan" aria-hidden="true">
+        <image wx:for="{{covers}}" wx:key="id" class="leaf leaf-{{index}}" src="{{item.src}}" mode="aspectFill"></image>
+      </view>
+    </view>
+  </view>
+  <view class="paper">
+    <view class="wallet">
+      <view>
+        <view class="balance"><text>★</text> {{coins}} <text class="coin-name">星光币</text></view>
+        <view class="note">{{remaining ? '每次获得一张新卡' : '全套收藏完成'}}</view>
+      </view>
+      <button wx:if="{{remaining}}" class="gold" bindtap="askDraw">抽一张 · ★ {{cost}}</button>
+      <view wx:else class="medal">✦ {{badge}} ✦</view>
+    </view>
+    <view class="filters">
+      <button class="{{!ownedOnly ? 'chosen' : ''}}" data-filter="all" bindtap="filterCards">全部卡片</button>
+      <button class="{{ownedOnly ? 'chosen' : ''}}" data-filter="owned" bindtap="filterCards">已收藏 {{count}}</button>
+      <view wx:if="{{remaining}}" class="badge-tip">集齐获「{{badge}}」</view>
+    </view>
+    <view wx:if="{{ownedOnly && !count}}" class="empty">还没有收藏，先去看看全部卡片吧！</view>
+    <view class="grid">
+      <block wx:for="{{cards}}" wx:key="id">
+        <button wx:if="{{!ownedOnly || item.owned}}" class="tile tier-{{item.rarity}} {{item.owned ? 'acquired' : 'locked'}}"
+          bindtap="openCard" data-id="{{item.id}}" aria-label="{{item.name}}，{{item.tier}}，{{item.owned ? '翻卡' : '未收藏'}}">
+          <view class="frame">
+            <view class="art">
+              <image src="{{item.src}}" lazy-load mode="aspectFill"></image>
+              <view wx:if="{{!item.owned}}" class="veil">?</view>
+              <view class="grade">{{item.rarity}}</view>
+            </view>
+          </view>
+          <view class="caption"><text>{{item.numberText}}</text>{{item.name}}</view>
+        </button>
+      </block>
+    </view>
+    <view class="fine">AI 辅助绘制 · 故事卡仅保存在本机</view>
+  </view>
+</view>
+
+<view wx:if="{{panel}}" class="overlay">
+  <view class="scrim" bindtap="closePanel" catchtouchmove="blockScroll"></view>
+  <view wx:if="{{panel === 'confirm'}}" class="sheet" aria-role="dialog">
+    <view class="sheet-title">收藏一张《{{title}}》故事卡？</view>
+    <view class="desc">还差 {{remaining}} 张集齐。每张未收藏卡的机会相同，已收藏的不会再抽到。</view>
+    <view class="prob-title">剩余张数与概率（百分比为近似值）</view>
+    <view class="odds">
+      <view wx:for="{{odds}}" wx:key="key" class="chance tier-{{item.key}}">
+        <view class="tier-tag">{{item.key}}</view>
+        <view>{{item.label}}</view>
+        <view class="percent">{{item.percent}}%</view>
+        <view>{{item.left}} 张</view>
+      </view>
+    </view>
+    <view class="notice">星光币只能通过学习获得，不可充值、交易或提现。</view>
+    <view wx:if="{{coins >= cost}}" class="amount">使用 {{cost}} 星光币，剩余 {{coins - cost}} 枚</view>
+    <view wx:else class="amount">还差 {{cost - coins}} 枚星光币，先去学习吧！</view>
+    <view class="actions">
+      <button class="flat" bindtap="closePanel">{{coins >= cost ? '先不抽' : '知道了'}}</button>
+      <button wx:if="{{coins >= cost}}" class="gold" bindtap="confirmDraw" disabled="{{busy}}">确认抽取</button>
+    </view>
+  </view>
+  <view wx:elif="{{selected}}" class="viewer tier-{{selected.rarity}}">
+    <view class="viewer-title">{{fresh ? (remaining ? '新卡入册' : '集齐啦 · ' + badge) : title}} · {{selected.numberText}} / {{total}}</view>
+    <button class="showpiece {{flipped ? 'reverse' : ''}}" bindtap="flipCard" aria-label="点击翻转卡片">
+      <view class="side front">
+        <image class="big-art" src="{{selected.src}}" mode="aspectFill"></image>
+        <view class="nameplate">
+          <text class="large-name">{{selected.name}}</text>
+          <text class="tier-tag">{{selected.rarity}} · {{selected.tier}}</text>
+        </view>
+        <view class="glint"></view>
+      </view>
+      <view class="side back">
+        <view class="small-title">◆ {{title}} ◆</view>
+        <view class="large-name">{{selected.name}}</view>
+        <view class="story">{{selected.story}}</view>
+        <view class="english">{{selected.word}}</view>
+        <view class="meaning">{{selected.meaning}}</view>
+      </view>
+    </button>
+    <view class="viewer-actions">
+      <button class="flip" bindtap="flipCard">{{flipped ? '看插画' : '翻面读故事'}}</button>
+      <button class="gold" bindtap="closePanel">回到卡册</button>
+    </view>
+  </view>
+</view>

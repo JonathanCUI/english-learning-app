@@ -20,6 +20,7 @@ private.*.pem
 
 # Locally generated speech files and local environment secrets
 generated-audio/
+/output/card-atlases/
 .env
 .env.*
 !.env.example

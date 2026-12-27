@@ -51,9 +51,7 @@ function fileName(sample, includeKind) {
 }
 
 function synthesisText(sample) {
-  const text = englishSpeechText(sample.text);
-  if (sample.kind === 'word-en' && !/[.!?]$/.test(text)) return text + '.';
-  return text;
+  return englishSpeechText.synthesisText(sample);
 }
 
 async function getAccessToken(apiKey, secretKey) {

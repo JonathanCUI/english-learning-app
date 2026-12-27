@@ -461,13 +461,12 @@
   flex: 1 1 auto;
   min-width: 0;
   padding: 0 4rpx;
-  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: #244653;
   font-size: 24rpx;
   font-weight: 900;
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .progress-number {
@@ -560,7 +559,7 @@
   color: #174d5d;
   font-size: 62rpx;
   font-weight: 900;
-  line-height: 1.15;
+  line-height: 1.5;
   word-break: break-word;
 }
 
@@ -595,7 +594,6 @@
 }
 
 .example-english {
-  padding-right: 110rpx;
   color: #36575e;
   font-size: 23rpx;
   font-weight: 800;
@@ -705,6 +703,11 @@
 }
 
 .answer-option {
+  width: 100% !important;
+  max-width: 100%;
+  height: auto !important;
+  white-space: normal !important;
+  overflow: visible;
   display: flex;
   align-items: center;
   box-sizing: border-box;
@@ -742,10 +745,37 @@
 
 .option-word {
   display: block;
-  flex: 1 1 auto;
+  flex: 1 1 0%;
+  width: 0;
   min-width: 0;
   white-space: normal;
   word-break: break-all;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.word-main, .question-prompt, .spelling-chinese, .phonetic,
+.example-english, .example-chinese, .chinese-meaning, .answer-status,
+.error-word, .error-meaning, .wrong-answer, .completion-message {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 360px) {
+  .activity-screen .answer-grid { grid-template-columns: minmax(0, 1fr); }
+  .activity-screen .answer-option { min-height: 48px; font-size: 16px; }
+  .activity-screen .word-main { font-size: 26px; }
+}
+
+@media (min-width: 600px) {
+  .activity-screen .answer-option { font-size: 22px; min-height: 66px; padding: 12px; }
+  .activity-screen .option-letter { width: 34px; height: 34px; margin-right: 8px; }
+  .activity-screen .word-main { font-size: 40px; }
+  .activity-screen .question-prompt, .activity-screen .spelling-chinese { font-size: 32px; }
+  .activity-screen .example-english, .activity-screen .answer-status { font-size: 20px; }
 }
 
 .answer-option.correct {
@@ -886,11 +916,12 @@
 
 .error-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16rpx;
 }
 
 .error-card {
+  min-width: 0;
   padding: 22rpx;
   border: 3rpx solid #e1d5b8;
   border-radius: 24rpx;
@@ -999,6 +1030,34 @@
   font-size: 23rpx;
   font-weight: 900;
 }
+
+.album-link {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: calc(100% - 48rpx) !important;
+  max-width: none !important;
+  margin: 32rpx 24rpx 0;
+  padding: 18rpx 22rpx;
+  border: 3rpx solid #254653;
+  border-radius: 30rpx;
+  color: #fff4da;
+  background: radial-gradient(ellipse at left bottom,#317b74,transparent 65%), #173755;
+  box-shadow: 0 6rpx #ddac54;
+  font-size: 23rpx;
+  line-height: 1.5;
+  text-align: left;
+}
+.album-covers { position: relative; width: 148rpx; height: 116rpx; }
+.album-covers image {
+  position: absolute; width: 82rpx; height: 102rpx;
+  border: 3rpx solid #ffda7c; border-radius: 12rpx; box-shadow: 2rpx 5rpx 6rpx #132841;
+}
+.cover-back { left: 4rpx; top: 8rpx; transform: rotate(-13deg); }
+.cover-front { left: 39rpx; transform: rotate(9deg); }
+.album-entry { flex: 1; }
+.album-heading { font-size: 34rpx; color: #ffde89; font-weight: 900; letter-spacing: 3rpx; }
+.album-arrow { font-weight: 800; color: #ffdb82; font-size: 26rpx; }
 
 .filter-scroll {
   width: 100%;

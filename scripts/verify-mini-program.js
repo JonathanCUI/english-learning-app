@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('crypto');
 
 const root = path.resolve(__dirname, '..');
 const miniRoot = path.join(root, 'miniprogram');
@@ -23,6 +24,9 @@ const fixedAudio = { kind: 'word-en', text: 'Ms', synthesisText: 'miz.' };
 assertContent.deepStrictEqual(tts.mergeManifest([unchangedAudio, { kind: 'word-en', text: 'Ms' }], [fixedAudio]), [unchangedAudio, fixedAudio]);
 const createPageConfig = require(path.join(miniRoot, 'pages', 'index', 'page-config.js'));
 require('./verify-perfect-records.js')();
+require('./verify-answer-options.js')();
+require('./verify-card-economy.js')();
+require('./verify-card-album.js')();
 const semesters = ['上学期', '下学期'];
 let wordCount = 0;
 let unitCount = 0;
@@ -106,7 +110,9 @@ shop.forEach((item) => {
 });
 if (missingAssets.length) throw new Error('缺少资源：\n' + missingAssets.join('\n'));
 
-const speechPackages = Array.isArray(appConfig.subpackages) ? appConfig.subpackages.filter((item) => /^speech-g\d+s\d+u\d+$/.test(item.name || '')) : [];
+const subpackages = appConfig.subpackages;
+assertContent.strictEqual(new Set(subpackages.map(item => item.root)).size, subpackages.length, '分包根目录不能重复');
+const speechPackages = subpackages.filter((item) => /^speech-g\d+s\d+u\d+$/.test(item.name || ''));
 if (speechPackages.length !== unitCount) throw new Error('语音资源分包数应与课本分组数一致：' + unitCount);
 const speechEntries = Object.values(speechMap).reduce((scopeSum, scope) => (
   scopeSum + Object.values(scope).reduce((kindSum, collection) => kindSum + Object.keys(collection).length, 0)
@@ -121,14 +127,40 @@ Object.values(speechMap).forEach((scope) => {
   }));
 });
 
-speechPackages.forEach((item) => {
+const seriesSizes = { journey: 20, kingdoms: 30, marsh: 30, myth: 20 };
+const cardSets = require('../miniprogram/data/card-sets.js');
+assertContent.deepStrictEqual(cardSets.map(series => series.id).sort(), Object.keys(seriesSizes).sort(), '卡册系列不完整');
+const cardImages = new Map();
+for (const series of cardSets) {
+  const packageName = 'cards-' + series.id;
+  const pack = subpackages.find(item => item.root === packageName);
+  assertContent.ok(pack && pack.name === packageName && !pack.independent, '缺少卡册普通分包：' + packageName);
+  assertContent.deepStrictEqual(pack.pages, ['pages/album/index'], '卡册页面配置不符：' + packageName);
+  assertContent.strictEqual(series.cards.length, seriesSizes[series.id], '卡片数量异常：' + packageName);
+  for (const card of series.cards) {
+    const src = '/' + packageName + '/art/' + String(card.number).padStart(2, '0') + '.jpg';
+    const file = path.join(miniRoot, src);
+    assertContent.ok(fs.existsSync(file) && fs.statSync(file).isFile(), '缺少卡图：' + src);
+    const image = fs.readFileSync(file);
+    assertContent.ok(image.length > 0 && image.length <= 190 * 1024, '卡图为空或超过 190 KB：' + src);
+    const digest = createHash('sha256').update(image).digest('hex');
+    if (cardImages.has(digest)) throw new Error('卡图重复：' + cardImages.get(digest) + ' / ' + src);
+    cardImages.set(digest, src);
+  }
+}
+assertContent.strictEqual(cardImages.size, 100, '卡册应包含 100 张不同的卡图');
+
+let subpackageBytes = 0;
+subpackages.forEach((item) => {
   const packageRoot = path.join(miniRoot, item.root);
   const bytes = walk(packageRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
+  subpackageBytes += bytes;
   if (bytes > 2 * 1024 * 1024) throw new Error(item.name + ' 超过 2 MB：' + (bytes / 1024 / 1024).toFixed(2) + ' MB');
-  ['index.js', 'index.json', 'index.wxml', 'index.wxss'].forEach((fileName) => {
-    const pageFile = path.join(packageRoot, 'pages', 'index', fileName);
-    if (!fs.existsSync(pageFile)) throw new Error(item.name + ' 缺少页面文件：' + fileName);
-  });
+  for (const page of item.pages) {
+    for (const ext of ['.js', '.json', '.wxml', '.wxss']) {
+      if (!fs.existsSync(path.join(packageRoot, page + ext))) throw new Error(item.name + ' 缺少页面文件：' + page + ext);
+    }
+  }
 });
 
 const wxmlPath = path.join(miniRoot, 'pages', 'index', 'index.wxml');
@@ -175,11 +207,7 @@ handlers.forEach((handler) => {
 });
 
 const packageBytes = walk(miniRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-const speechRoots = new Set(speechPackages.map((item) => item.root));
-const mainPackageBytes = fs.readdirSync(miniRoot, { withFileTypes: true })
-  .filter((entry) => !speechRoots.has(entry.name))
-  .flatMap((entry) => entry.isDirectory() ? walk(path.join(miniRoot, entry.name)) : [path.join(miniRoot, entry.name)])
-  .reduce((sum, file) => sum + fs.statSync(file).size, 0);
+const mainPackageBytes = packageBytes - subpackageBytes;
 if (mainPackageBytes > 2 * 1024 * 1024) throw new Error('主包超过 2 MB：' + (mainPackageBytes / 1024 / 1024).toFixed(2) + ' MB');
 // 微信官方分包限制（2026-09 核实）：自主开发 30 MB，服务商代开发 20 MB。
 // https://developers.weixin.qq.com/miniprogram/dev/framework/subpackages.html
@@ -188,6 +216,7 @@ if (packageBytes > totalLimitMB * 1024 * 1024) throw new Error('小程序总包�
 console.log('词汇：' + wordCount + ' 个');
 console.log('图集：' + (atlas.layouts.length + require('../data/grade3-images.js').length + 1) + ' 个；商店商品：' + shop.length + ' 件');
 console.log('语音：' + speechEntries + ' 个课本单元映射，' + speechPackages.length + ' 个页面分包');
+console.log('卡册：' + cardSets.length + ' 个系列，' + cardImages.size + ' 张独立卡图；全部分包：' + subpackages.length + ' 个');
 if (missingAudioCount) console.warn('开发预览检查：缺少 ' + missingAudioCount + ' 条语音映射，尚不可作为音频完整的发布包。');
 console.log('主包体积：' + (mainPackageBytes / 1024 / 1024).toFixed(2) + ' MB；小程序总目录：' + (packageBytes / 1024 / 1024).toFixed(2) + ' MB');
 console.log('总包限额：' + totalLimitMB + ' MB（' + (totalLimitMB === 30 ? '自主开发' : '服务商代开发') + '）');
@@ -384,3 +413,8 @@ function walk(directory) {
     return entry.isDirectory() ? walk(target) : [target];
   });
 }
+
+require('./verify-activity-progress.js')().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
